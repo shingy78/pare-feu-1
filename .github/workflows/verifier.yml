@@ -1,0 +1,16 @@
+name: Vérifier le pare-feu
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  verifier:
+    # Le modèle de l'atelier n'est pas vérifié : ses règles sont vides.
+    if: github.repository != 'bstocker/atelier-3-pare-feu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 verifier.py

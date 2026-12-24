@@ -1,0 +1,9 @@
+# Règles du pare-feu placé devant l'automate.
+# Tout message qui ne correspond à aucune règle est bloqué.
+#
+# Écrivez une règle par ligne, sans # au début. Les deux formes possibles :
+#   autoriser ADRESSE fonction 3 registre NUMÉROS
+#   autoriser ADRESSE fonction 6 registre NUMÉRO valeur VALEURS
+#
+# Un nombre seul (8) ou un intervalle (10-20) sont acceptés.
+

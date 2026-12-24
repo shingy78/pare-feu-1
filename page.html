@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini-usine</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #eef1f4; color: #1c2733; margin: 0; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 1.6rem; margin: 0 0 20px; }
+  .carte { background: #fff; border: 1px solid #cfd6dd; border-radius: 6px; padding: 20px; margin-bottom: 16px; }
+  #tapis { position: relative; height: 90px; overflow: hidden; border-bottom: 14px solid #4a5663; }
+  .piece { position: absolute; bottom: 0; width: 44px; height: 44px; background: #d9822b; border-radius: 3px; }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 20px 0 0; }
+  dt { font-size: .9rem; color: #55626f; }
+  dd { margin: 4px 0 0; font-size: 1.5rem; font-weight: 600; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 8px 12px 8px 0; border-top: 1px solid #cfd6dd; }
+  thead th { border-top: 0; color: #55626f; font-size: .9rem; font-weight: 400; }
+  .marche { color: #1c7a43; } .arret { color: #b3261e; }
+  button, input { font: inherit; padding: 10px 16px; border-radius: 4px; border: 1px solid #8593a1; }
+  button { background: #1f4e79; color: #fff; border-color: #1f4e79; cursor: pointer; }
+  .commandes { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .commandes + .commandes { margin-top: 12px; }
+  #nouvelle-vitesse { width: 4em; }
+  #journal { font-family: ui-monospace, monospace; font-size: .9rem; }
+  #message { min-height: 1.5em; margin: 14px 0 0; font-weight: 600; }
+  .avis { background: #fdecea; border-color: #b3261e; font-weight: 600; }
+  .note { color: #55626f; margin: 0 0 12px; }
+  #erreur { background: #fdecea; border-color: #b3261e; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mini-usine : écran opérateur</h1>
+  <div id="erreur" class="carte" role="alert" hidden></div>
+  <div id="alerte" class="carte avis" role="alert" hidden></div>
+  <div class="carte">
+    <div id="tapis" aria-hidden="true"></div>
+    <dl>
+      <div><dt>État</dt><dd id="etat">…</dd></div>
+      <div><dt>Vitesse</dt><dd id="vitesse">…</dd></div>
+      <div><dt>Pièces bonnes</dt><dd id="bonnes">…</dd></div>
+      <div><dt>Pièces tombées</dt><dd id="tombees">…</dd></div>
+    </dl>
+    <p id="sans-donnees" class="arret" role="status" hidden></p>
+  </div>
+  <div class="carte">
+    <h2>Pare-feu : <span id="pare-feu">…</span></h2>
+    <p id="erreur-regles" class="arret" role="alert" hidden></p>
+    <p class="note">Messages bloqués avant d'arriver à l'automate :</p>
+    <table>
+      <thead><tr><th>De</th><th>Message</th><th>Fois</th><th>Dernière heure</th></tr></thead>
+      <tbody id="blocages"></tbody>
+    </table>
+    <p id="blocages-vide">Aucun message bloqué pour le moment.</p>
+  </div>
+  <div class="carte">
+    <div class="commandes">
+      <label>Code opérateur
+        <input id="code" type="password" autocomplete="off" size="10"></label>
+      <button id="demarrer">Démarrer</button>
+      <button id="arreter">Arrêter</button>
+    </div>
+    <div class="commandes">
+      <label>Nouvelle vitesse
+        <input id="nouvelle-vitesse" type="number" min="1" max="10" value="4"></label>
+      <button id="regler">Régler la vitesse</button>
+    </div>
+    <p id="message" role="status"></p>
+  </div>
+  <div class="carte">
+    <h2>Journal des ordres</h2>
+    <table>
+      <thead><tr><th>Heure</th><th>De</th><th>Ordre</th><th>Résultat</th></tr></thead>
+      <tbody id="journal"></tbody>
+    </table>
+    <p id="journal-vide">Aucun ordre pour le moment.</p>
+  </div>
+  <div class="carte">
+    <h2>Équipements autorisés sur le réseau</h2>
+    <table>
+      <thead><tr><th>Équipement</th><th>Adresse</th><th>Rôle</th></tr></thead>
+      <tbody>
+        <tr><td>Automate</td><td>192.168.1.10</td><td>Commande le moteur du convoyeur.</td></tr>
+        <tr><td>Écran opérateur</td><td>192.168.1.20</td><td>Affiche l'état et la vitesse. Envoie les ordres de l'opérateur.</td></tr>
+        <tr><td>Supervision</td><td>192.168.1.30</td><td>Suit la production : état, vitesse et nombre de pièces.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tapis = $("tapis"), pieces = [];
+let etat = { en_marche: false, vitesse: 1 };
+for (let i = 0; i < 5; i++) {
+  const p = document.createElement("div");
+  p.className = "piece";
+  tapis.append(p);
+  pieces.push(p);
+}
+let position = 0, avant = performance.now();
+function animer(t) {
+  if (etat.en_marche) position += (t - avant) / 1000 * etat.vitesse * 30;
+  avant = t;
+  const longueur = tapis.clientWidth + 44;
+  pieces.forEach((p, i) => {
+    p.style.transform = `translateX(${(position + i * longueur / 5) % longueur - 44}px)`;
+  });
+  requestAnimationFrame(animer);
+}
+requestAnimationFrame(animer);
+
+function montrerErreur(texte) {
+  $("erreur").textContent = texte;
+  $("erreur").hidden = !texte;
+}
+function remplirTableau(id, lignes, colonnes) {
+  $(id + "-vide").hidden = lignes.length > 0;
+  $(id).replaceChildren(...lignes.map(l => {
+    const ligne = document.createElement("tr");
+    for (const colonne of colonnes) ligne.insertCell().textContent = l[colonne];
+    return ligne;
+  }));
+}
+function montrerTexte(id, texte) {
+  $(id).textContent = texte;
+  $(id).hidden = !texte;
+}
+function montrerConvoyeur(ecran, supervision) {
+  // Registres : 1 marche, 2 vitesse, 3 pièces bonnes, 4 pièces tombées.
+  etat = ecran ? { en_marche: ecran[1] === 1, vitesse: ecran[2] } : { en_marche: false, vitesse: 1 };
+  $("etat").textContent = !ecran ? "Inconnu" : etat.en_marche ? "En marche" : "Arrêté";
+  $("etat").className = etat.en_marche ? "marche" : "arret";
+  $("vitesse").textContent = ecran ? ecran[2] + " / 10" : "?";
+  $("bonnes").textContent = supervision ? supervision[3] : "?";
+  $("tombees").textContent = supervision ? supervision[4] : "?";
+  $("tombees").className = supervision && supervision[4] ? "arret" : "";
+  const aveugles = [];
+  if (!ecran) aveugles.push("L'écran opérateur (192.168.1.20)");
+  if (!supervision) aveugles.push("La supervision (192.168.1.30)");
+  montrerTexte("sans-donnees", aveugles.map(nom => nom + " ne reçoit plus de données de l'automate.").join(" "));
+}
+async function actualiser() {
+  try {
+    const r = await fetch("etat");
+    if (!r.ok) throw new Error();
+    const recu = await r.json();
+    montrerConvoyeur(recu.ecran, recu.supervision);
+    const pf = recu.pare_feu;
+    $("pare-feu").textContent = !pf.actif ? "désactivé"
+      : `activé, ${pf.regles} règle${pf.regles > 1 ? "s" : ""}`;
+    $("pare-feu").className = pf.actif ? "marche" : "arret";
+    montrerTexte("erreur-regles", pf.erreur && pf.erreur + " Les derniers réglages corrects restent en place.");
+    remplirTableau("blocages", recu.blocages, ["de", "message", "fois", "heure"]);
+    remplirTableau("journal", recu.journal, ["heure", "de", "ordre", "resultat"]);
+    montrerTexte("alerte", recu.erreur_alerte
+      || (recu.alertes.length && "Alerte, poste suspect : " + recu.alertes.join(", ")));
+    montrerErreur("");
+  } catch {
+    etat.en_marche = false;
+    montrerErreur("La mini-usine ne répond plus. Relancez python3 usine.py dans le terminal.");
+  }
+}
+async function commander(reglage, valeur) {
+  try {
+    const r = await fetch("commande", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reglage, valeur, code: $("code").value })
+    });
+    $("message").textContent = r.ok ? "Ordre accepté."
+      : r.status === 403 ? "Ordre refusé : code incorrect."
+      : r.status === 409 ? "Ordre bloqué par le pare-feu."
+      : "Ordre refusé : la vitesse va de 1 à 10.";
+  } catch {
+    $("message").textContent = "L'ordre n'a pas pu être envoyé.";
+  }
+  $("code").value = "";
+  actualiser();
+}
+$("demarrer").addEventListener("click", () => commander("marche", 1));
+$("arreter").addEventListener("click", () => commander("marche", 0));
+$("regler").addEventListener("click", () => commander("vitesse", $("nouvelle-vitesse").value));
+actualiser();
+setInterval(actualiser, 1000);
+</script>
+</body>
+</html>
